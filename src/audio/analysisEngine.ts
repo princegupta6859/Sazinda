@@ -77,9 +77,9 @@ function estimateKey(spectrum: Uint8Array, sampleRate: number): string | null {
  */
 export class AudioAnalysisEngine {
   private analyser: AnalyserNode
-  private timeData: Float32Array
-  private frequencyData: Uint8Array
-  private previousSpectrum: Float32Array
+  private timeData: Float32Array<ArrayBuffer>
+  private frequencyData: Uint8Array<ArrayBuffer>
+  private previousSpectrum: Float32Array<ArrayBuffer>
   private animationId = 0
   private lastFrameAt = 0
   private lastOnsetAt = 0
