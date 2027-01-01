@@ -239,3 +239,44 @@ button:focus-visible,a:focus-visible,input:focus-visible{
 .tempo-control label strong{color:var(--gold);font-size:12px}
 .tempo-control input{width:100%;accent-color:var(--pink);cursor:pointer}
 @media(max-width:520px){.live-readout{gap:7px}.live-readout>div{padding:13px 5px}.live-readout span{font-size:8px;letter-spacing:.7px}.live-readout strong{font-size:21px}}
+
+
+/* Live and song analysis readouts */
+.analysis-strip{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:9px;
+  max-width:650px;
+  margin:18px auto 10px;
+}
+.analysis-strip>div{
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:7px;
+  padding:13px 8px;
+  border:1px solid #EADDE3;
+  border-radius:16px;
+  background:linear-gradient(145deg,#FFFFFF,#FAF3F6);
+}
+.analysis-strip span{
+  color:#8A7883;
+  font-size:8px;
+  font-weight:700;
+  letter-spacing:.8px;
+  text-align:center;
+}
+.analysis-strip strong{
+  color:#493342;
+  font-family:'Playfair Display',serif;
+  font-size:20px;
+  font-weight:500;
+  overflow-wrap:anywhere;
+}
+@media(max-width:520px){
+  .analysis-strip{gap:6px}
+  .analysis-strip>div{padding:11px 4px}
+  .analysis-strip span{font-size:7px;letter-spacing:.4px}
+  .analysis-strip strong{font-size:17px}
+}
