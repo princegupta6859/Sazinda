@@ -56,6 +56,7 @@ function App() {
   const chunks = useRef<Blob[]>([])
   const audioElement = useRef<HTMLAudioElement | null>(null)
   const voiceAnalysis = useRef<AudioAnalysisEngine | null>(null)
+  const ensembleActive = useRef(false)
   const songAnalysis = useRef<AudioAnalysisEngine | null>(null)
   const songSource = useRef<MediaElementAudioSourceNode | null>(null)
 
@@ -90,6 +91,7 @@ function App() {
     osc.start(now); osc.stop(now + (name === 'Tanpura' ? 1.85 : 0.8))
   }
   const stopEnsemble = () => {
+    ensembleActive.current = false
     if (beatTimer.current !== null) window.clearInterval(beatTimer.current)
     beatTimer.current = null
     harmonyOscillators.current.forEach(osc => { try { osc.stop() } catch {} })
@@ -108,74 +110,44 @@ function App() {
     analyser.current = null
     setMicOn(false); setMicLevel(0); setLivePitch('--'); setLiveFrequency(0)
   }
-  const detectPitch = (data: Float32Array, sampleRate: number) => {
-    let rms = 0
-    for (let i=0;i<data.length;i++) rms += data[i]*data[i]
-    rms = Math.sqrt(rms/data.length)
-    if (rms < 0.012) return null
-    let bestOffset = -1, bestCorrelation = 0
-    const minLag = Math.floor(sampleRate/1000)
-    const maxLag = Math.min(Math.floor(sampleRate/75), data.length-1)
-    for (let lag=minLag;lag<=maxLag;lag++) {
-      let corr=0
-      for (let i=0;i<data.length-lag;i++) corr += data[i]*data[i+lag]
-      corr /= data.length-lag
-      if (corr > bestCorrelation) { bestCorrelation=corr; bestOffset=lag }
-    }
-    if (bestOffset<0 || bestCorrelation<0.01) return null
-    return sampleRate/bestOffset
-  }
   const noteName = (frequency: number) => {
     const midi = Math.round(69 + 12*Math.log2(frequency/440))
     return { name: ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][(midi%12+12)%12] + (Math.floor(midi/12)-1), midi }
   }
   const startEnsemble = () => {
     if (micAnalysisMode === 'song') {
-      setNotice('Song-input analysis is active. Live instrument accompaniment for speaker playback is a later milestone.')
+      setNotice('Song-input analysis is active. Singer-aware accompaniment for mixed songs needs vocal separation and is not enabled yet.')
       return
     }
-    if (!micOn || !audioContext.current || !analyser.current) {
+    if (!micOn || !audioContext.current) {
       setNotice('Start the microphone before starting your ensemble.')
       return
     }
+
     const ctx = getContext()
     stopEnsemble()
     const voiceCount = Math.max(1, Math.min(3, selected.length))
-    for (let i=0;i<voiceCount;i++) {
-      const osc=ctx.createOscillator(), gain=ctx.createGain(), filter=ctx.createBiquadFilter()
-      osc.type = i===0 ? 'sine' : i===1 ? 'triangle' : 'sine'
-      osc.frequency.value=220
-      gain.gain.value=0
-      filter.type='lowpass'; filter.frequency.value=i===0?1100:1800
-      osc.connect(filter); filter.connect(gain); gain.connect(ctx.destination); osc.start()
-      harmonyOscillators.current.push(osc); harmonyGains.current.push(gain)
+
+    for (let i = 0; i < voiceCount; i++) {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      const filter = ctx.createBiquadFilter()
+      osc.type = i === 0 ? 'sine' : i === 1 ? 'triangle' : 'sine'
+      osc.frequency.value = 220
+      gain.gain.value = 0
+      filter.type = 'lowpass'
+      filter.frequency.value = i === 0 ? 1100 : 1800
+      osc.connect(filter)
+      filter.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start()
+      harmonyOscillators.current.push(osc)
+      harmonyGains.current.push(gain)
     }
+
+    ensembleActive.current = true
     setEnsembleOn(true)
-    setNotice('Your ensemble is listening. Sing or hum a steady note to hear the accompaniment follow.')
-    const data = new Float32Array(analyser.current.fftSize)
-    const update = () => {
-      if (!analyser.current || !audioContext.current) return
-      analyser.current.getFloatTimeDomainData(data)
-      const frequency = detectPitch(data, ctx.sampleRate)
-      if (frequency && frequency>70 && frequency<1000) {
-        const note=noteName(frequency)
-        setLivePitch(note.name); setLiveFrequency(Math.round(frequency))
-        const baseMidi=note.midi
-        harmonyOscillators.current.forEach((osc,i) => {
-          const interval = i===0 ? 0 : i===1 ? 7 : 12
-          const target=440*Math.pow(2,(baseMidi+interval-69)/12)
-          osc.frequency.setTargetAtTime(target,ctx.currentTime,0.055)
-          harmonyGains.current[i]?.gain.setTargetAtTime(i===0?0.085:i===1?0.045:0.025,ctx.currentTime,0.08)
-        })
-      } else {
-        setLivePitch('--'); setLiveFrequency(0)
-        harmonyGains.current.forEach(g=>g.gain.setTargetAtTime(0,ctx.currentTime,0.12))
-      }
-      pitchRaf.current=requestAnimationFrame(update)
-    }
-    update()
-    // Independent fixed-tempo Tabla playback has been removed.
-    // The next engine milestone is vocal onset/rhythm tracking plus real Tabla samples.
+    setNotice('Ensemble enabled. It follows only confident notes from the shared vocal tracker and fades out during pauses.')
   }
   const startMic = async () => {
     try {
@@ -191,7 +163,20 @@ function App() {
       voiceAnalysis.current = new AudioAnalysisEngine(ctx, source, micAnalysisMode, frame => {
         setAnalysis(frame)
         setMicLevel(frame.level)
-        if (micAnalysisMode === 'voice' && frame.pitchHz) {
+
+        if (ensembleActive.current && frame.mode === 'voice' && frame.voiceActive && frame.pitchHz && frame.pitchConfidence >= 0.72) {
+          const note = noteName(frame.pitchHz)
+          harmonyOscillators.current.forEach((osc, i) => {
+            const interval = i === 0 ? 0 : i === 1 ? 7 : 12
+            const target = 440 * Math.pow(2, (note.midi + interval - 69) / 12)
+            osc.frequency.setTargetAtTime(target, ctx.currentTime, 0.045)
+            harmonyGains.current[i]?.gain.setTargetAtTime(i === 0 ? 0.075 : i === 1 ? 0.04 : 0.022, ctx.currentTime, 0.055)
+          })
+        } else if (ensembleActive.current) {
+          harmonyGains.current.forEach(gain => gain.gain.setTargetAtTime(0, ctx.currentTime, 0.035))
+        }
+
+        if (micAnalysisMode === 'voice' && frame.pitchHz && frame.pitchConfidence >= 0.72) {
           const note = noteName(frame.pitchHz)
           setLivePitch(note.name)
           setLiveFrequency(Math.round(frame.pitchHz))
@@ -202,16 +187,6 @@ function App() {
       })
       voiceAnalysis.current.start()
       setMicOn(true)
-      const data = new Uint8Array(meter.frequencyBinCount)
-      const tick = () => {
-        if (!analyser.current) return
-        analyser.current.getByteTimeDomainData(data)
-        let sum = 0
-        for (const value of data) sum += (value - 128) ** 2
-        setMicLevel(Math.min(100, Math.round(Math.sqrt(sum / data.length) * 2.2)))
-        raf.current = requestAnimationFrame(tick)
-      }
-      tick()
     } catch (error) {
       setNotice(error instanceof Error && error.name === 'NotAllowedError' ? 'Microphone permission was blocked. Allow microphone access in your browser settings and try again.' : 'Could not access the microphone. Check that a microphone is connected and try again.')
     }
