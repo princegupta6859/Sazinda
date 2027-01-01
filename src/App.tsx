@@ -179,7 +179,7 @@ function App() {
   }
   const startMic = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: micAnalysisMode === 'song' ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : true })
       micStream.current = stream
       const ctx = getContext()
       const source = ctx.createMediaStreamSource(stream)
