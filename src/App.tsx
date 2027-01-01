@@ -143,9 +143,8 @@ function App() {
   useEffect(() => () => {
     cancelAnimationFrame(raf.current)
     micStream.current?.getTracks().forEach(track => track.stop())
-    if (audioUrl.startsWith('blob:')) URL.revokeObjectURL(audioUrl)
     void audioContext.current?.close()
-  }, [audioUrl])
+  }, [])
 
   return <div className="app-shell">
     <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
