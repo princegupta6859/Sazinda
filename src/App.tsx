@@ -30,6 +30,10 @@ function App() {
   const [notice, setNotice] = useState('')
   const [micOn, setMicOn] = useState(false)
   const [micLevel, setMicLevel] = useState(0)
+  const [livePitch, setLivePitch] = useState('--')
+  const [liveFrequency, setLiveFrequency] = useState(0)
+  const [ensembleOn, setEnsembleOn] = useState(false)
+  const [tempo, setTempo] = useState(90)
   const [audioUrl, setAudioUrl] = useState('')
   const [audioName, setAudioName] = useState('')
   const [isPlaying, setIsPlaying] = useState(false)
@@ -39,6 +43,11 @@ function App() {
   const audioContext = useRef<AudioContext | null>(null)
   const micStream = useRef<MediaStream | null>(null)
   const analyser = useRef<AnalyserNode | null>(null)
+  const pitchRaf = useRef<number>(0)
+  const harmonyOscillators = useRef<OscillatorNode[]>([])
+  const harmonyGains = useRef<GainNode[]>([])
+  const beatTimer = useRef<number | null>(null)
+  const beatIndex = useRef(0)
   const raf = useRef<number>(0)
   const recorder = useRef<MediaRecorder | null>(null)
   const chunks = useRef<Blob[]>([])
@@ -74,12 +83,100 @@ function App() {
     osc.connect(filter); filter.connect(gain); gain.connect(ctx.destination)
     osc.start(now); osc.stop(now + (name === 'Tanpura' ? 1.85 : 0.8))
   }
+  const stopEnsemble = () => {
+    if (beatTimer.current !== null) window.clearInterval(beatTimer.current)
+    beatTimer.current = null
+    harmonyOscillators.current.forEach(osc => { try { osc.stop() } catch {} })
+    harmonyOscillators.current = []
+    harmonyGains.current = []
+    setEnsembleOn(false)
+  }
   const stopMic = () => {
     cancelAnimationFrame(raf.current)
+    cancelAnimationFrame(pitchRaf.current)
+    stopEnsemble()
     micStream.current?.getTracks().forEach(track => track.stop())
     micStream.current = null
     analyser.current = null
-    setMicOn(false); setMicLevel(0)
+    setMicOn(false); setMicLevel(0); setLivePitch('--'); setLiveFrequency(0)
+  }
+  const detectPitch = (data: Float32Array, sampleRate: number) => {
+    let rms = 0
+    for (let i=0;i<data.length;i++) rms += data[i]*data[i]
+    rms = Math.sqrt(rms/data.length)
+    if (rms < 0.012) return null
+    let bestOffset = -1, bestCorrelation = 0
+    const minLag = Math.floor(sampleRate/1000)
+    const maxLag = Math.min(Math.floor(sampleRate/75), data.length-1)
+    for (let lag=minLag;lag<=maxLag;lag++) {
+      let corr=0
+      for (let i=0;i<data.length-lag;i++) corr += data[i]*data[i+lag]
+      corr /= data.length-lag
+      if (corr > bestCorrelation) { bestCorrelation=corr; bestOffset=lag }
+    }
+    if (bestOffset<0 || bestCorrelation<0.01) return null
+    return sampleRate/bestOffset
+  }
+  const noteName = (frequency: number) => {
+    const midi = Math.round(69 + 12*Math.log2(frequency/440))
+    return { name: ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][(midi%12+12)%12] + (Math.floor(midi/12)-1), midi }
+  }
+  const startEnsemble = () => {
+    if (!micOn || !audioContext.current || !analyser.current) {
+      setNotice('Start the microphone before starting your ensemble.')
+      return
+    }
+    const ctx = getContext()
+    stopEnsemble()
+    const voiceCount = Math.max(1, Math.min(3, selected.length))
+    for (let i=0;i<voiceCount;i++) {
+      const osc=ctx.createOscillator(), gain=ctx.createGain(), filter=ctx.createBiquadFilter()
+      osc.type = i===0 ? 'sine' : i===1 ? 'triangle' : 'sine'
+      osc.frequency.value=220
+      gain.gain.value=0
+      filter.type='lowpass'; filter.frequency.value=i===0?1100:1800
+      osc.connect(filter); filter.connect(gain); gain.connect(ctx.destination); osc.start()
+      harmonyOscillators.current.push(osc); harmonyGains.current.push(gain)
+    }
+    setEnsembleOn(true)
+    setNotice('Your ensemble is listening. Sing or hum a steady note to hear the accompaniment follow.')
+    const data = new Float32Array(analyser.current.fftSize)
+    const update = () => {
+      if (!analyser.current || !audioContext.current) return
+      analyser.current.getFloatTimeDomainData(data)
+      const frequency = detectPitch(data, ctx.sampleRate)
+      if (frequency && frequency>70 && frequency<1000) {
+        const note=noteName(frequency)
+        setLivePitch(note.name); setLiveFrequency(Math.round(frequency))
+        const baseMidi=note.midi
+        harmonyOscillators.current.forEach((osc,i) => {
+          const interval = i===0 ? 0 : i===1 ? 7 : 12
+          const target=440*Math.pow(2,(baseMidi+interval-69)/12)
+          osc.frequency.setTargetAtTime(target,ctx.currentTime,0.055)
+          harmonyGains.current[i]?.gain.setTargetAtTime(i===0?0.085:i===1?0.045:0.025,ctx.currentTime,0.08)
+        })
+      } else {
+        setLivePitch('--'); setLiveFrequency(0)
+        harmonyGains.current.forEach(g=>g.gain.setTargetAtTime(0,ctx.currentTime,0.12))
+      }
+      pitchRaf.current=requestAnimationFrame(update)
+    }
+    update()
+    beatIndex.current=0
+    const beatMs=60000/Math.max(50,Math.min(180,tempo))
+    beatTimer.current=window.setInterval(()=>{
+      if (!ensembleOn && !micOn) return
+      const tabla=instruments.find(x=>x.name==='Tabla')
+      if (selected.includes('Tabla') && tabla) {
+        const t=ctx.currentTime
+        const osc=ctx.createOscillator(), gain=ctx.createGain()
+        osc.type='sine'; osc.frequency.setValueAtTime(beatIndex.current%4===0?125:85,t)
+        osc.frequency.exponentialRampToValueAtTime(48,t+0.11)
+        gain.gain.setValueAtTime(0.0001,t); gain.gain.exponentialRampToValueAtTime(0.11,t+0.008); gain.gain.exponentialRampToValueAtTime(0.0001,t+0.14)
+        osc.connect(gain); gain.connect(ctx.destination); osc.start(t); osc.stop(t+0.15)
+      }
+      beatIndex.current++
+    },beatMs)
   }
   const startMic = async () => {
     try {
@@ -142,6 +239,9 @@ function App() {
   }
   useEffect(() => () => {
     cancelAnimationFrame(raf.current)
+    cancelAnimationFrame(pitchRaf.current)
+    if (beatTimer.current !== null) window.clearInterval(beatTimer.current)
+    harmonyOscillators.current.forEach(osc => { try { osc.stop() } catch {} })
     micStream.current?.getTracks().forEach(track => track.stop())
     void audioContext.current?.close()
   }, [])
@@ -164,7 +264,7 @@ function App() {
           <section className="section"><div className="section-head"><h2>Your musicians</h2><button className="view-link" onClick={() => go('Instrument Library')}>View all <ChevronRight size={17}/></button></div><div className="instrument-grid">{instruments.slice(0,6).map(item=><button className="instrument-card" key={item.name} onClick={() => { playInstrument(item.name); setNotice(item.name + ' sound played.') }}><span>{item.symbol}</span><strong>{item.name}</strong><small>Tap to hear</small></button>)}</div></section>
           <section className="recent-card"><div className="section-head"><h2>Your recent creations</h2><Clock3 size={23} className="recent-icon"/></div>{projects.length ? projects.slice(0,3).map(p=><p key={p.id}>{p.name} · {p.createdAt}</p>) : <p>Your saved sessions will appear here.</p>}</section>
         </>}
-        {page === 'Live Studio' && <section className="subpage"><div className="eyebrow">SING • PLAY • CREATE</div><h1>Live <em>Studio</em></h1><p>Use your microphone, monitor your input and try sounds from your selected ensemble.</p><div className="feature-panel"><div className="feature-symbol"><Mic size={34}/></div><h2>{micOn ? 'Microphone is active' : 'Your stage is ready.'}</h2><p>{micOn ? 'Your browser microphone is connected. The level meter responds to your voice.' : 'Allow microphone access to start a live input session.'}</p><div className="level-track"><div className="level-fill" style={{width: micLevel + '%'}}/></div><div className="action-row">{!micOn ? <button className="gold-button" onClick={startMic}> <Mic size={17}/> Start microphone</button> : <button className="gold-button" onClick={stopMic}><Square size={15}/> Stop microphone</button>}<button className="soft-button" onClick={startRecording} disabled={!micOn || recorder.current?.state === 'recording'}><Mic size={16}/> Record</button><button className="soft-button" onClick={stopRecording} disabled={recorder.current?.state !== 'recording'}><Square size={15}/> Stop recording</button></div><p className="small-note">Live pitch-following AI accompaniment is not connected yet. These controls provide real microphone input and recording.</p></div><h2 className="subheading">Play your selected musicians</h2><div className="instrument-grid library-grid">{instruments.filter(item => selected.includes(item.name)).map(item=><button key={item.name} className="instrument-card chosen" onClick={() => playInstrument(item.name)}><span>{item.symbol}</span><strong>{item.name}</strong><small><Volume2 size={12}/> Tap to play sound</small></button>)}</div><button className="view-link" onClick={() => go('Instrument Library')}>Manage musicians <ChevronRight size={17}/></button></section>}
+        {page === 'Live Studio' && <section className="subpage"><div className="eyebrow">SING • HUM • PLAY TOGETHER</div><h1>Live <em>Studio</em></h1><p>SAZINDA listens to your voice and follows the notes you sing or hum, with a simple live backing ensemble.</p><div className="feature-panel"><div className="feature-symbol"><AudioWaveform size={34}/></div><h2>{ensembleOn ? 'Your ensemble is playing' : micOn ? 'Microphone connected' : 'Your stage is ready'}</h2><p>{ensembleOn ? 'Sing or hum a clear note. The harmony voices will follow your pitch.' : micOn ? 'Microphone is ready. Start the ensemble when you are ready to sing.' : 'Connect your microphone to begin a live singing and humming session.'}</p><div className="level-track"><div className="level-fill" style={{width:micLevel+'%'}}/></div><div className="action-row">{!micOn ? <button className="gold-button" onClick={startMic}><Mic size={17}/> Enable microphone</button> : <button className="soft-button" onClick={stopMic}><Square size={15}/> Disconnect mic</button>}{micOn && !ensembleOn ? <button className="gold-button" onClick={startEnsemble}><AudioLines size={17}/> Start live ensemble</button> : null}{ensembleOn && <button className="gold-button" onClick={stopEnsemble}><Square size={15}/> Stop ensemble</button>}</div><div className="live-readout"><div><span>DETECTED NOTE</span><strong>{livePitch}</strong></div><div><span>FREQUENCY</span><strong>{liveFrequency ? liveFrequency+' Hz' : '—'}</strong></div><div><span>INPUT LEVEL</span><strong>{micLevel}%</strong></div></div><div className="tempo-control"><label htmlFor="tempo-control">Backing pulse <strong>{tempo} BPM</strong></label><input id="tempo-control" type="range" min="50" max="180" value={tempo} onChange={e=>setTempo(Number(e.target.value))}/></div><p className="small-note">Prototype: live monophonic pitch tracking with synthesized harmony tones and a simple Tabla-style pulse. It is not yet a trained AI accompanist or authentic instrument sample library.</p></div><h2 className="subheading">Your live ensemble</h2><div className="instrument-grid library-grid">{instruments.filter(item=>selected.includes(item.name)).map(item=><button key={item.name} className="instrument-card chosen" onClick={()=>playInstrument(item.name)}><span>{item.symbol}</span><strong>{item.name}</strong><small><Volume2 size={12}/> Preview sound</small></button>)}</div><button className="view-link" onClick={()=>go('Instrument Library')}>Choose instruments <ChevronRight size={17}/></button></section>}
         {page === 'Audio Studio' && <section className="subpage"><div className="eyebrow">UPLOAD • LISTEN • SAVE</div><h1>Audio <em>Studio</em></h1><p>Load an audio file, listen to it and save a session with your chosen instruments.</p><label className="upload-card"><Upload size={30}/><strong>Choose an audio file</strong><span>MP3, WAV, M4A and browser-supported audio</span><input type="file" accept="audio/*" onChange={e => loadAudio(e.target.files?.[0])}/></label>{audioUrl && <div className="audio-player"><div><strong>{audioName}</strong><span>Loaded audio</span></div><audio ref={audioElement} src={audioUrl} controls onPlay={() => setIsPlaying(true)} onPause={() => setIsPlaying(false)} onEnded={() => setIsPlaying(false)} /></div>}{audioUrl && <div className="action-row"><button className="gold-button" onClick={saveProject}><Save size={16}/> Save project</button><a className="soft-button" href={audioUrl} download={audioName || 'sazinda-audio'}><Download size={16}/> Download audio</a></div>}<h2 className="subheading">Add instrument sounds</h2><div className="instrument-grid library-grid">{instruments.filter(item => selected.includes(item.name)).map(item=><button key={item.name} className="instrument-card chosen" onClick={() => playInstrument(item.name)}><span>{item.symbol}</span><strong>{item.name}</strong><small>Tap to play sound</small></button>)}</div><p className="small-note">These are starter synthesized tones for interaction testing, not yet realistic sampled instruments or AI-generated accompaniment.</p></section>}
         {page === 'Instrument Library' && <section className="subpage"><div className="eyebrow">MEET YOUR MUSICIANS</div><h1>Your <em>musicians</em></h1><p>Choose instruments for your ensemble. Tap any instrument to hear its starter sound.</p><div className="instrument-grid library-grid">{instruments.map(item=><button key={item.name} className={`instrument-card ${selected.includes(item.name)?'chosen':''}`} onClick={() => toggle(item.name)}><span>{item.symbol}</span><strong>{item.name}</strong><small>{item.detail} · {selected.includes(item.name) ? 'Selected' : 'Tap to add'}</small></button>)}</div><p className="selection-count">{selected.length} musicians selected · Saved automatically in this browser</p><button className="gold-button" onClick={() => go('Live Studio')}>Continue to Live Studio <ChevronRight size={17}/></button></section>}
         {page === 'My Music' && <section className="subpage"><div className="eyebrow">YOUR CREATIVE SPACE</div><h1>Your <em>creations</em></h1><p>Projects saved on this browser appear here.</p>{projects.length ? <div className="project-list">{projects.map(project=><div className="project-row" key={project.id}><div><strong>{project.name}</strong><span>{project.createdAt} · {project.instruments.join(', ') || 'No instruments selected'}</span></div><button className="icon-button" onClick={() => deleteProject(project.id)} aria-label="Delete project"><Trash2 size={17}/></button></div>)}</div> : <div className="recent-card"><h2>No saved projects yet</h2><p>Load an audio file in Audio Studio and choose Save project.</p></div>}</section>}
