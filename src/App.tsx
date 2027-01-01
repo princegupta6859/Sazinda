@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { AudioAnalysisEngine, type AudioAnalysisFrame } from './audio/analysisEngine'
 import { AudioLines, AudioWaveform, ChevronRight, Clock3, Grid2X2, Heart, Home, Mic, Music2, Settings, Upload, X, Menu, Square, Download, Save, Volume2, Trash2 } from 'lucide-react'
 
 type Page = 'Home' | 'Live Studio' | 'Audio Studio' | 'Instrument Library' | 'My Music' | 'Settings'
@@ -32,6 +33,7 @@ function App() {
   const [micLevel, setMicLevel] = useState(0)
   const [livePitch, setLivePitch] = useState('--')
   const [liveFrequency, setLiveFrequency] = useState(0)
+  const [analysis, setAnalysis] = useState<AudioAnalysisFrame | null>(null)
   const [ensembleOn, setEnsembleOn] = useState(false)
   const [tempo, setTempo] = useState(90)
   const [audioUrl, setAudioUrl] = useState('')
@@ -52,6 +54,9 @@ function App() {
   const recorder = useRef<MediaRecorder | null>(null)
   const chunks = useRef<Blob[]>([])
   const audioElement = useRef<HTMLAudioElement | null>(null)
+  const voiceAnalysis = useRef<AudioAnalysisEngine | null>(null)
+  const songAnalysis = useRef<AudioAnalysisEngine | null>(null)
+  const songSource = useRef<MediaElementAudioSourceNode | null>(null)
 
   const go = (next: Page) => { setPage(next); setMenuOpen(false); setNotice('') }
   const toggle = (name: string) => setSelected(s => {
@@ -95,6 +100,8 @@ function App() {
     cancelAnimationFrame(raf.current)
     cancelAnimationFrame(pitchRaf.current)
     stopEnsemble()
+    voiceAnalysis.current?.stop()
+    voiceAnalysis.current = null
     micStream.current?.getTracks().forEach(track => track.stop())
     micStream.current = null
     analyser.current = null
@@ -175,6 +182,20 @@ function App() {
       meter.fftSize = 2048
       source.connect(meter)
       analyser.current = meter
+      voiceAnalysis.current?.stop()
+      voiceAnalysis.current = new AudioAnalysisEngine(ctx, source, 'voice', frame => {
+        setAnalysis(frame)
+        setMicLevel(frame.level)
+        if (frame.pitchHz) {
+          const note = noteName(frame.pitchHz)
+          setLivePitch(note.name)
+          setLiveFrequency(Math.round(frame.pitchHz))
+        } else {
+          setLivePitch('--')
+          setLiveFrequency(0)
+        }
+      })
+      voiceAnalysis.current.start()
       setMicOn(true)
       const data = new Uint8Array(meter.frequencyBinCount)
       const tick = () => {
@@ -189,6 +210,24 @@ function App() {
     } catch (error) {
       setNotice(error instanceof Error && error.name === 'NotAllowedError' ? 'Microphone permission was blocked. Allow microphone access in your browser settings and try again.' : 'Could not access the microphone. Check that a microphone is connected and try again.')
     }
+  }
+  const startSongAnalysis = () => {
+    const element = audioElement.current
+    if (!element) return
+    try {
+      const ctx = getContext()
+      if (!songSource.current) songSource.current = ctx.createMediaElementSource(element)
+      songAnalysis.current?.stop()
+      songAnalysis.current = new AudioAnalysisEngine(ctx, songSource.current, 'song', frame => setAnalysis(frame), true)
+      songAnalysis.current.start()
+      setNotice('Song analysis is running. Tempo and musical energy estimates will update during playback.')
+    } catch {
+      setNotice('Could not start song analysis. Try reloading the audio file and playing it again.')
+    }
+  }
+  const stopSongAnalysis = () => {
+    songAnalysis.current?.stop()
+    songAnalysis.current = null
   }
   const startRecording = () => {
     if (!micStream.current) { setNotice('Start the microphone first, then you can record your session.'); return }
@@ -227,6 +266,8 @@ function App() {
   useEffect(() => () => {
     cancelAnimationFrame(raf.current)
     cancelAnimationFrame(pitchRaf.current)
+    voiceAnalysis.current?.stop()
+    songAnalysis.current?.stop()
     if (beatTimer.current !== null) window.clearInterval(beatTimer.current)
     harmonyOscillators.current.forEach(osc => { try { osc.stop() } catch {} })
     micStream.current?.getTracks().forEach(track => track.stop())
@@ -251,8 +292,8 @@ function App() {
           <section className="section"><div className="section-head"><h2>Your musicians</h2><button className="view-link" onClick={() => go('Instrument Library')}>View all <ChevronRight size={17}/></button></div><div className="instrument-grid">{instruments.slice(0,6).map(item=><button className="instrument-card" key={item.name} onClick={() => { playInstrument(item.name); setNotice(item.name + ' sound played.') }}><span>{item.symbol}</span><strong>{item.name}</strong><small>Tap to hear</small></button>)}</div></section>
           <section className="recent-card"><div className="section-head"><h2>Your recent creations</h2><Clock3 size={23} className="recent-icon"/></div>{projects.length ? projects.slice(0,3).map(p=><p key={p.id}>{p.name} · {p.createdAt}</p>) : <p>Your saved sessions will appear here.</p>}</section>
         </>}
-        {page === 'Live Studio' && <section className="subpage"><div className="eyebrow">SING • HUM • PLAY TOGETHER</div><h1>Live <em>Studio</em></h1><p>SAZINDA listens to your voice and follows the notes you sing or hum, with a simple live backing ensemble.</p><div className="feature-panel"><div className="feature-symbol"><AudioWaveform size={34}/></div><h2>{ensembleOn ? 'Your ensemble is playing' : micOn ? 'Microphone connected' : 'Your stage is ready'}</h2><p>{ensembleOn ? 'Sing or hum a clear note. The harmony voices will follow your pitch.' : micOn ? 'Microphone is ready. Start the ensemble when you are ready to sing.' : 'Connect your microphone to begin a live singing and humming session.'}</p><div className="level-track"><div className="level-fill" style={{width:micLevel+'%'}}/></div><div className="action-row">{!micOn ? <button className="gold-button" onClick={startMic}><Mic size={17}/> Enable microphone</button> : <button className="soft-button" onClick={stopMic}><Square size={15}/> Disconnect mic</button>}{micOn && !ensembleOn ? <button className="gold-button" onClick={startEnsemble}><AudioLines size={17}/> Start live ensemble</button> : null}{ensembleOn && <button className="gold-button" onClick={stopEnsemble}><Square size={15}/> Stop ensemble</button>}</div><div className="live-readout"><div><span>DETECTED NOTE</span><strong>{livePitch}</strong></div><div><span>FREQUENCY</span><strong>{liveFrequency ? liveFrequency+' Hz' : '—'}</strong></div><div><span>INPUT LEVEL</span><strong>{micLevel}%</strong></div></div><div className="tempo-control"><strong>Vocal-following rhythm engine</strong><p className="small-note">Fixed BPM playback is disabled. SAZINDA will add accompaniment here only after it can detect your vocal timing and play real instrument samples.</p></div><p className="small-note">Prototype: live monophonic pitch tracking with synthesized harmony tones. Authentic Tabla samples and vocal rhythm-following accompaniment are still under development.</p></div><h2 className="subheading">Your live ensemble</h2><div className="instrument-grid library-grid">{instruments.filter(item=>selected.includes(item.name)).map(item=><button key={item.name} className="instrument-card chosen" onClick={()=>playInstrument(item.name)}><span>{item.symbol}</span><strong>{item.name}</strong><small><Volume2 size={12}/> Preview sound</small></button>)}</div><button className="view-link" onClick={()=>go('Instrument Library')}>Choose instruments <ChevronRight size={17}/></button></section>}
-        {page === 'Audio Studio' && <section className="subpage"><div className="eyebrow">UPLOAD • LISTEN • SAVE</div><h1>Audio <em>Studio</em></h1><p>Load an audio file, listen to it and save a session with your chosen instruments.</p><label className="upload-card"><Upload size={30}/><strong>Choose an audio file</strong><span>MP3, WAV, M4A and browser-supported audio</span><input type="file" accept="audio/*" onChange={e => loadAudio(e.target.files?.[0])}/></label>{audioUrl && <div className="audio-player"><div><strong>{audioName}</strong><span>Loaded audio</span></div><audio ref={audioElement} src={audioUrl} controls onPlay={() => setIsPlaying(true)} onPause={() => setIsPlaying(false)} onEnded={() => setIsPlaying(false)} /></div>}{audioUrl && <div className="action-row"><button className="gold-button" onClick={saveProject}><Save size={16}/> Save project</button><a className="soft-button" href={audioUrl} download={audioName || 'sazinda-audio'}><Download size={16}/> Download audio</a></div>}<h2 className="subheading">Add instrument sounds</h2><div className="instrument-grid library-grid">{instruments.filter(item => selected.includes(item.name)).map(item=><button key={item.name} className="instrument-card chosen" onClick={() => playInstrument(item.name)}><span>{item.symbol}</span><strong>{item.name}</strong><small>Tap to play sound</small></button>)}</div><p className="small-note">These are starter synthesized tones for interaction testing, not yet realistic sampled instruments or AI-generated accompaniment.</p></section>}
+        {page === 'Live Studio' && <section className="subpage"><div className="eyebrow">SING • HUM • PLAY TOGETHER</div><h1>Live <em>Studio</em></h1><p>SAZINDA listens to your voice and follows the notes you sing or hum, with a simple live backing ensemble.</p><div className="feature-panel"><div className="feature-symbol"><AudioWaveform size={34}/></div><h2>{ensembleOn ? 'Your ensemble is playing' : micOn ? 'Microphone connected' : 'Your stage is ready'}</h2><p>{ensembleOn ? 'Sing or hum a clear note. The harmony voices will follow your pitch.' : micOn ? 'Microphone is ready. Start the ensemble when you are ready to sing.' : 'Connect your microphone to begin a live singing and humming session.'}</p><div className="level-track"><div className="level-fill" style={{width:micLevel+'%'}}/></div><div className="action-row">{!micOn ? <button className="gold-button" onClick={startMic}><Mic size={17}/> Enable microphone</button> : <button className="soft-button" onClick={stopMic}><Square size={15}/> Disconnect mic</button>}{micOn && !ensembleOn ? <button className="gold-button" onClick={startEnsemble}><AudioLines size={17}/> Start live ensemble</button> : null}{ensembleOn && <button className="gold-button" onClick={stopEnsemble}><Square size={15}/> Stop ensemble</button>}</div><div className="live-readout"><div><span>DETECTED NOTE</span><strong>{livePitch}</strong></div><div><span>FREQUENCY</span><strong>{liveFrequency ? liveFrequency+' Hz' : '—'}</strong></div><div><span>INPUT LEVEL</span><strong>{micLevel}%</strong></div></div><div className="tempo-control"><strong>Vocal-following rhythm engine</strong><p className="small-note">Fixed BPM playback is disabled. SAZINDA will add accompaniment here only after it can detect your vocal timing and play real instrument samples.</p></div><div className="analysis-strip"><div><span>ESTIMATED TEMPO</span><strong>{analysis?.tempoBpm ? analysis.tempoBpm + ' BPM' : '—'}</strong></div><div><span>BEAT CONFIDENCE</span><strong>{analysis ? Math.round(analysis.beatConfidence * 100) + '%' : '—'}</strong></div><div><span>ONSET</span><strong>{analysis?.onset ? 'Detected' : 'Listening'}</strong></div></div><p className="small-note">Live voice analysis: pitch, note changes, onset timing and an early tempo estimate. The current harmony tones are still a prototype; authentic instrument playback comes in a later milestone.</p></div><h2 className="subheading">Your live ensemble</h2><div className="instrument-grid library-grid">{instruments.filter(item=>selected.includes(item.name)).map(item=><button key={item.name} className="instrument-card chosen" onClick={()=>playInstrument(item.name)}><span>{item.symbol}</span><strong>{item.name}</strong><small><Volume2 size={12}/> Preview sound</small></button>)}</div><button className="view-link" onClick={()=>go('Instrument Library')}>Choose instruments <ChevronRight size={17}/></button></section>}
+        {page === 'Audio Studio' && <section className="subpage"><div className="eyebrow">UPLOAD • LISTEN • SAVE</div><h1>Audio <em>Studio</em></h1><p>Load a song, listen to it and let SAZINDA analyse its rhythm and musical energy during playback.</p><label className="upload-card"><Upload size={30}/><strong>Choose an audio file</strong><span>MP3, WAV, M4A and browser-supported audio</span><input type="file" accept="audio/*" onChange={e => loadAudio(e.target.files?.[0])}/></label>{audioUrl && <div className="audio-player"><div><strong>{audioName}</strong><span>Loaded audio</span></div><audio ref={audioElement} src={audioUrl} controls onPlay={() => { setIsPlaying(true); startSongAnalysis() }} onPause={() => { setIsPlaying(false); stopSongAnalysis() }} onEnded={() => { setIsPlaying(false); stopSongAnalysis() }} /></div>}{audioUrl && <><div className="analysis-strip"><div><span>ESTIMATED TEMPO</span><strong>{analysis?.tempoBpm ? analysis.tempoBpm + ' BPM' : '—'}</strong></div><div><span>MUSICAL KEY*</span><strong>{analysis?.estimatedKey || '—'}</strong></div><div><span>SPECTRAL CENTROID</span><strong>{analysis?.spectralCentroidHz ? analysis.spectralCentroidHz + ' Hz' : '—'}</strong></div></div><p className="small-note">*Early key estimate based on spectral energy; it is not yet a reliable full-song key detector. Song mode analyses the mixed audio and does not claim to isolate a singer.</p></>}{audioUrl && <div className="action-row"><button className="gold-button" onClick={saveProject}><Save size={16}/> Save project</button><a className="soft-button" href={audioUrl} download={audioName || 'sazinda-audio'}><Download size={16}/> Download audio</a></div>}<h2 className="subheading">Add instrument sounds</h2><div className="instrument-grid library-grid">{instruments.filter(item => selected.includes(item.name)).map(item=><button key={item.name} className="instrument-card chosen" onClick={() => playInstrument(item.name)}><span>{item.symbol}</span><strong>{item.name}</strong><small>Tap to play sound</small></button>)}</div><p className="small-note">These are starter synthesized tones for interaction testing, not yet realistic sampled instruments or AI-generated accompaniment.</p></section>}
         {page === 'Instrument Library' && <section className="subpage"><div className="eyebrow">MEET YOUR MUSICIANS</div><h1>Your <em>musicians</em></h1><p>Choose instruments for your ensemble. Tap any instrument to hear its starter sound.</p><div className="instrument-grid library-grid">{instruments.map(item=><button key={item.name} className={`instrument-card ${selected.includes(item.name)?'chosen':''}`} onClick={() => toggle(item.name)}><span>{item.symbol}</span><strong>{item.name}</strong><small>{item.detail} · {selected.includes(item.name) ? 'Selected' : 'Tap to add'}</small></button>)}</div><p className="selection-count">{selected.length} musicians selected · Saved automatically in this browser</p><button className="gold-button" onClick={() => go('Live Studio')}>Continue to Live Studio <ChevronRight size={17}/></button></section>}
         {page === 'My Music' && <section className="subpage"><div className="eyebrow">YOUR CREATIVE SPACE</div><h1>Your <em>creations</em></h1><p>Projects saved on this browser appear here.</p>{projects.length ? <div className="project-list">{projects.map(project=><div className="project-row" key={project.id}><div><strong>{project.name}</strong><span>{project.createdAt} · {project.instruments.join(', ') || 'No instruments selected'}</span></div><button className="icon-button" onClick={() => deleteProject(project.id)} aria-label="Delete project"><Trash2 size={17}/></button></div>)}</div> : <div className="recent-card"><h2>No saved projects yet</h2><p>Load an audio file in Audio Studio and choose Save project.</p></div>}</section>}
         {page === 'Settings' && <section className="subpage"><div className="eyebrow">PERSONALISE YOUR SPACE</div><h1>Settings</h1><div className="settings-card"><strong>Appearance</strong><span>Deep plum and soft rose</span><strong>Audio input</strong><span>Microphone access is requested when you start Live Studio.</span><strong>Storage</strong><span>Projects and instrument choices are saved locally in this browser.</span><strong>About SAZINDA</strong><span>Your musical workspace. AI-powered accompaniment is a future engine milestone.</span></div></section>}
