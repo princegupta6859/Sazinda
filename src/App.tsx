@@ -185,7 +185,7 @@ function App() {
       const ctx = getContext()
       const source = ctx.createMediaStreamSource(stream)
       const meter = ctx.createAnalyser()
-      meter.fftSize = 256
+      meter.fftSize = 2048
       source.connect(meter)
       analyser.current = meter
       setMicOn(true)
