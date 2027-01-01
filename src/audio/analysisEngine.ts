@@ -167,6 +167,7 @@ export class AudioAnalysisEngine {
         const voiceActive = this.mode === 'voice' && rms >= 0.014
         const level = Math.min(100, Math.round(rms * 220))
 
+        if (this.lastOnsetAt && time - this.lastOnsetAt > 2500) this.beatIntervals = []
         const flux = this.calculateFlux()
         const baseline = this.onsetStrengths.length
           ? this.onsetStrengths.reduce((sum, value) => sum + value, 0) / this.onsetStrengths.length
@@ -200,9 +201,15 @@ export class AudioAnalysisEngine {
           : { frequency: null, confidence: 0 }
 
         if (pitch.frequency !== null && pitch.confidence >= 0.72) {
-          this.smoothedPitch = this.smoothedPitch === null
-            ? pitch.frequency
-            : this.smoothedPitch * 0.68 + pitch.frequency * 0.32
+          if (this.smoothedPitch === null) {
+            this.smoothedPitch = pitch.frequency
+          } else {
+            const semitoneChange = Math.abs(12 * Math.log2(pitch.frequency / this.smoothedPitch))
+            // Snap to clear note changes; smooth only small within-note fluctuations.
+            this.smoothedPitch = semitoneChange >= 0.65
+              ? pitch.frequency
+              : this.smoothedPitch * 0.45 + pitch.frequency * 0.55
+          }
         } else if (!voiceActive) {
           this.smoothedPitch = null
         }
