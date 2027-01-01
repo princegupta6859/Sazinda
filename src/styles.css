@@ -158,3 +158,72 @@ button:focus-visible,a:focus-visible,input:focus-visible{
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+
+
+/* SAZINDA — final premium studio polish */
+.content{position:relative;isolation:isolate}
+.content:before{
+  content:"";position:absolute;z-index:-1;pointer-events:none;
+  width:360px;height:360px;right:-130px;top:330px;border-radius:50%;
+  background:radial-gradient(circle,rgba(185,120,145,.075),transparent 68%);
+}
+.welcome{min-height:292px}
+.welcome-copy{max-width:590px}
+.welcome-art{pointer-events:none}
+.art-objects{
+  font-size:54px;
+  filter:drop-shadow(0 12px 18px rgba(91,57,76,.16));
+  animation:artFloat 6s ease-in-out infinite;
+}
+.art-curve{border-color:rgba(169,120,69,.24);box-shadow:0 0 0 1px rgba(255,255,255,.25)}
+.curve-b{border-color:rgba(185,120,145,.22)}
+@keyframes artFloat{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-9px) rotate(3deg)}}
+.eyebrow{display:inline-flex;align-items:center;gap:9px}
+.eyebrow:before{content:"";width:20px;height:1px;background:linear-gradient(90deg,var(--pink),var(--gold))}
+.section{position:relative}
+.section-head{gap:14px}
+.create-card{min-height:218px}
+.create-card p{max-width:330px}
+.instrument-card{min-height:142px}
+.instrument-card.chosen{box-shadow:0 0 0 2px rgba(185,120,145,.12),0 12px 26px rgba(90,57,75,.08)}
+.recent-card{position:relative;overflow:hidden}
+.recent-card:after{
+  content:"";position:absolute;right:-45px;bottom:-85px;width:190px;height:190px;
+  border-radius:50%;border:1px solid rgba(185,120,145,.12);
+  box-shadow:0 0 0 15px rgba(185,120,145,.025),0 0 0 32px rgba(169,120,69,.025);
+  pointer-events:none;
+}
+.footer{border-top:1px solid rgba(234,225,229,.7);margin-top:24px}
+.subpage{max-width:930px}
+.subpage>p{font-size:13px}
+.subpage h1{letter-spacing:-1.5px}
+.feature-panel{position:relative;overflow:hidden}
+.feature-panel:before{
+  content:"";position:absolute;inset:-60% auto auto 50%;width:300px;height:300px;
+  transform:translateX(-50%);border-radius:50%;
+  background:radial-gradient(circle,rgba(185,120,145,.09),transparent 70%);
+  pointer-events:none;
+}
+.settings-card{grid-template-columns:1fr;line-height:1.6}
+.settings-card strong{color:var(--plum)}
+.project-row{border-radius:20px}
+.gold-button:focus-visible,.soft-button:focus-visible{outline-offset:4px}
+@media(min-width:1100px){
+  .content{padding-top:32px}
+  .welcome{padding-left:48px}
+  .create-grid{gap:19px}
+  .instrument-grid{gap:16px}
+}
+@media(max-width:760px){
+  .welcome{min-height:260px}
+  .art-objects{font-size:35px;opacity:.72}
+  .create-card{min-height:210px}
+  .instrument-card{min-height:120px}
+  .footer{margin-top:18px}
+}
+@media(max-width:390px){
+  .welcome{padding:22px 18px}
+  .welcome h1{font-size:33px}
+  .welcome-copy>p{max-width:255px}
+  .create-card{min-height:205px}
+}
