@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AudioLines, AudioWaveform, ChevronRight, Clock3, Grid2X2, Heart, Home, Library, Mic, Music2, Settings, Upload, X, Menu, Play, Square, Download, Save, Volume2, Trash2 } from 'lucide-react'
+import { AudioLines, AudioWaveform, ChevronRight, Clock3, Grid2X2, Heart, Home, Mic, Music2, Settings, Upload, X, Menu, Square, Download, Save, Volume2, Trash2 } from 'lucide-react'
 
 type Page = 'Home' | 'Live Studio' | 'Audio Studio' | 'Instrument Library' | 'My Music' | 'Settings'
 type SavedProject = { id: string; name: string; createdAt: string; instruments: string[] }
