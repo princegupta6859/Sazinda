@@ -313,3 +313,25 @@ button:focus-visible,a:focus-visible,input:focus-visible{
   box-shadow:0 4px 12px rgba(90,57,75,.07);
 }
 .mode-choice:disabled{opacity:.55;cursor:not-allowed}
+
+
+/* Sampled grand piano workstation */
+.piano-station{margin:28px 0 30px;padding:25px;background:linear-gradient(145deg,#fff,#fbf5f7);border:1px solid #eadde3;border-radius:26px;box-shadow:0 12px 32px rgba(67,43,57,.07);overflow:hidden}
+.piano-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.piano-heading h2{font-family:'Playfair Display',serif;font-weight:500;font-size:29px;margin:10px 0 6px;color:#443441}
+.piano-heading h2 em{color:#a97845}
+.piano-heading p{font-size:11px;color:var(--muted);margin:0;line-height:1.6}
+.piano-status{font-size:10px;color:#8b6678;background:#f7edf1;border:1px solid #eedee6;border-radius:20px;padding:8px 12px}
+.piano-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:22px 0 10px}
+.piano-toolbar>span{font-size:9px;letter-spacing:1px;color:#8a7883;font-weight:700}
+.sustain-button.pressed{background:#ead6df;border-color:#bd8da2;color:#553548}
+.piano-scroll{overflow-x:auto;padding:3px 2px 13px;touch-action:pan-x}
+.piano-keys{height:190px;min-width:620px;width:100%;position:relative;display:flex;user-select:none}
+.piano-key{border:1px solid #cfc5ca;touch-action:none;outline:none}
+.piano-key.white{position:relative;flex:1;height:190px;border-radius:0 0 7px 7px;background:linear-gradient(180deg,#fff 0%,#fff 76%,#f1ecee 100%);box-shadow:0 4px 5px rgba(50,35,45,.11);z-index:1}
+.piano-key.white:active{background:linear-gradient(180deg,#f6edf1,#e9dce3)}
+.piano-key.white span{position:absolute;bottom:7px;left:0;right:0;color:#a99ca4;font-size:9px}
+.piano-key.black{position:absolute;top:0;z-index:2;width:4.15%;height:119px;transform:translateX(-50%);border:1px solid #171319;border-radius:0 0 5px 5px;background:linear-gradient(100deg,#28222a,#08070a 65%,#302832);box-shadow:0 5px 7px rgba(20,10,18,.3)}
+.piano-key.black:active{background:linear-gradient(100deg,#745363,#30212d)}
+.piano-footnote{font-size:9px;color:#948690;line-height:1.6}
+@media(max-width:600px){.piano-station{padding:18px 14px;border-radius:22px}.piano-heading h2{font-size:25px}.piano-keys{height:160px}.piano-key.white{height:160px}.piano-key.black{height:100px;width:4.6%}.piano-toolbar{align-items:flex-start}}
