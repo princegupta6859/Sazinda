@@ -19,18 +19,26 @@ const whiteIndex = (midi: number) => keys.filter(key => !key.black && key.midi <
 export default function PianoKeyboard() {
   const [status, setStatus] = useState('Tap a key to load samples')
   const [sustain, setSustain] = useState(false)
+  const [, redraw] = useState(0)
   const active = useRef(new Set<string>())
   useEffect(() => () => piano.stopAll(), [])
   const press = async (note: string) => {
     if (active.current.has(note)) return
     active.current.add(note)
+    redraw(value => value + 1)
     setStatus('Loading sampled grand piano…')
-    try { await piano.noteOn(note, 0.84); setStatus('Grand piano samples ready') }
-    catch { active.current.delete(note); setStatus('Could not load samples — check your internet connection') }
+    try {
+      await piano.noteOn(note, 0.84)
+      if (!active.current.has(note)) piano.noteOff(note)
+      setStatus('Grand piano samples ready')
+    } catch {
+      active.current.delete(note); redraw(value => value + 1)
+      setStatus('Could not load samples — check your internet connection')
+    }
   }
   const release = (note: string) => {
     if (!active.current.has(note)) return
-    active.current.delete(note); piano.noteOff(note)
+    active.current.delete(note); redraw(value => value + 1); piano.noteOff(note)
   }
   const pedal = (down: boolean) => { setSustain(down); piano.setSustain(down) }
   return <section className="piano-station">
