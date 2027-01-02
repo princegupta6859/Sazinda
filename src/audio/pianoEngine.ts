@@ -37,6 +37,26 @@ class AcousticPianoEngine {
     }
   }
 
+  async playTestPhrase(): Promise<void> {
+    await this.load()
+    const piano = this.instrument
+    if (!piano) throw new Error('The piano engine did not finish loading.')
+
+    // Schedule a gentle C-major arpeggio using the sampled piano voice.
+    const start = Tone.now() + 0.12
+    const notes = [
+      { note: 'C4', on: 0, off: 0.72, velocity: 0.56 },
+      { note: 'E4', on: 0.24, off: 0.96, velocity: 0.60 },
+      { note: 'G4', on: 0.48, off: 1.20, velocity: 0.64 },
+      { note: 'C5', on: 0.72, off: 1.75, velocity: 0.68 },
+    ]
+
+    for (const event of notes) {
+      piano.keyDown({ note: event.note, velocity: event.velocity, time: start + event.on })
+      piano.keyUp({ note: event.note, time: start + event.off })
+    }
+  }
+
   async noteOn(note: string, velocity = 0.72, time?: number): Promise<void> {
     await this.load()
     const piano = this.instrument
